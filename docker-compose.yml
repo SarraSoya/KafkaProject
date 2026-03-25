@@ -104,7 +104,7 @@ services:
   generator:
     build:
       context: .
-      dockerfile: Dockerfile.spark
+      dockerfile: Dockerfile.generator
     container_name: monitoring-generator
     restart: unless-stopped
     depends_on:

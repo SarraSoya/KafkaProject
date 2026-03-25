@@ -12,6 +12,6 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 WORKDIR /app
 
-COPY generator/requirements.txt /tmp/requirements.txt
+COPY pipeline/requirements.txt /tmp/requirements.txt
 RUN python -m pip install --upgrade pip \
     && python -m pip install --no-cache-dir -r /tmp/requirements.txt
