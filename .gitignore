@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+
+tmp/
+*.log
+
+.idea/
+.vscode/
+
+slack-mcp.json

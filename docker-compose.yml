@@ -1,0 +1,142 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    container_name: monitoring-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+      - zookeeper-log:/var/lib/zookeeper/log
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: monitoring-kafka
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: monitoring-kafka-init
+    depends_on:
+      - kafka
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        kafka-topics --bootstrap-server kafka:29092 --list >/dev/null 2>&1;
+        while [ $$? -ne 0 ]; do
+          sleep 2;
+          kafka-topics --bootstrap-server kafka:29092 --list >/dev/null 2>&1;
+        done;
+        kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic app-logs --partitions 3 --replication-factor 1;
+        kafka-topics --bootstrap-server kafka:29092 --describe --topic app-logs;
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: monitoring-elasticsearch
+    restart: unless-stopped
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    container_name: monitoring-kibana
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    volumes:
+      - kibana-data:/usr/share/kibana/data
+    ports:
+      - "5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+
+  spark:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    container_name: monitoring-spark
+    restart: unless-stopped
+    depends_on:
+      - kafka-init
+      - elasticsearch
+    working_dir: /app
+    env_file:
+      - .env
+    volumes:
+      - ./:/app
+    ports:
+      - "4040:4040"
+    environment:
+      KAFKA_BROKER: kafka:29092
+      ES_HOST: elasticsearch
+      ES_PORT: 9200
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      SPARK_CHECKPOINT_DIR: /tmp/checkpoint
+      SPARK_UI_PORT: 4040
+      SPARK_UI_BIND_ADDRESS: 0.0.0.0
+    command: ["python", "pipeline/spark_pipeline.py"]
+
+  generator:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    container_name: monitoring-generator
+    restart: unless-stopped
+    depends_on:
+      - kafka-init
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      KAFKA_BROKER: kafka:29092
+    command: ["python", "generator/generator.py"]
+
+  akhq:
+    image: tchiotludo/akhq:latest
+    container_name: monitoring-akhq
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    ports:
+      - "8080:8080"
+    environment:
+      AKHQ_CONFIGURATION: |
+        akhq:
+          connections:
+            local:
+              properties:
+                bootstrap.servers: "kafka:29092"
+
+
+volumes:
+  zookeeper-data:
+  zookeeper-log:
+  kafka-data:
+  elasticsearch-data:
+  kibana-data:
+ 

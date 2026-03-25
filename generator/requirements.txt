@@ -1,0 +1,6 @@
+confluent-kafka
+python-dotenv
+pyspark==3.4.0
+elasticsearch==8.11.1
+pandas
+requests
